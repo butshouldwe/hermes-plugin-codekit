@@ -49,8 +49,9 @@ def test_register_adds_exactly_one_section():
 
 
 def test_section_is_short():
-    # Every new session pays for this text; keep it under about 300 tokens.
-    assert len(plugin.SECTION) <= 1300
+    # Every new session pays for this text: about 260 tokens today. Raising the
+    # cap is a deliberate change, reviewed with the text that needs it.
+    assert len(plugin.SECTION) <= 1100
 
 
 def test_section_adds_no_heading_of_its_own():
@@ -78,10 +79,12 @@ def test_every_named_helper_exists():
     git = names["Git"]
     for method in re.findall(r"\.(\w+)\(", plugin.SECTION.split("codekit.git import Git")[1].split("\n")[0]):
         assert callable(getattr(git, method)), method
-    assert callable(names["Board"].tasks)
-    assert "status" in inspect.signature(names["Board"].tasks).parameters
-    run_params = inspect.signature(names["run"]).parameters
-    assert {"cwd", "timeout"} <= set(run_params)
+    # Keyword arguments shown in the section must exist on the real callables.
+    for shown, func in (("run(cmd, ", names["run"]), ("Board().tasks(", names["Board"].tasks)):
+        call = plugin.SECTION.split(shown, 1)[1].split(")", 1)[0]
+        keywords = re.findall(r"(\w+)=", call)
+        assert keywords, shown
+        assert set(keywords) <= set(inspect.signature(func).parameters), (shown, keywords)
     fields = set(importlib.import_module("codekit.run").RunResult.__dataclass_fields__)
     assert {"returncode", "output", "stderr", "timed_out"} <= fields
     assert hasattr(names["parse_frontmatter"]("---\na: 1\n---\n"), "meta")
