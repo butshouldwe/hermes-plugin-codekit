@@ -8,7 +8,7 @@ Agents in a cell hand-write the same things again and again: YAML parsing
 without PyYAML, exact-once text edits, `subprocess` calls that skip Hermes'
 approvals. `hermes-codekit` has typed, tested helpers for each, but an agent
 uses them only if it knows they exist. This plugin adds one short section,
-about 1,000 characters, to each new session's system prompt. It names each
+about 1,100 characters, to each new session's system prompt. It names each
 helper with its import line and tells the agent to write the code by hand
 when `import codekit` fails.
 
@@ -25,13 +25,16 @@ when `import codekit` fails.
 
 ## Install
 
-1. Install the library in the cell interpreter. Find that interpreter by
+1. Install the library in the Python that runs your cells. Find it by
    running `import sys; print(sys.executable)` in a cell, then:
 
    ```bash
-   <cell-python> -m pip install --user \
+   <cell-python> -m pip install \
      "hermes-codekit @ git+https://github.com/butshouldwe/hermes-codekit@80230a8e6d2d7398996e00109980d61a2abedf01"
    ```
+
+   If pip refuses because the interpreter is externally managed (not a
+   virtualenv), add `--user`. In a virtualenv, `--user` fails: leave it out.
 
 2. Install and enable the plugin for the profile that should get it:
 
@@ -44,9 +47,10 @@ New sessions get the section. To remove it: `hermes plugins remove codekit`.
 ## Compatibility
 
 Hermes 0.21.6 or later. The section names helpers from the hermes-codekit
-revision pinned in CI; the tests import that revision and resolve every
-import, method and error the section names, so the text cannot drift from
-the library without failing CI.
+revision pinned in CI; the tests import that revision, resolve every import
+and error the section names, and bind every call and attribute it shows to
+the real signatures and fields. They check names and signatures, not
+behaviour such as which error a race raises.
 
 ## Development
 

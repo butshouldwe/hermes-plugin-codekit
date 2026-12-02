@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import ast
+import dataclasses
 import inspect
 import pathlib
 import re
@@ -49,9 +51,9 @@ def test_register_adds_exactly_one_section():
 
 
 def test_section_is_short():
-    # Every new session pays for this text: about 260 tokens today. Raising the
+    # Every new session pays for this text: about 270 tokens today. Raising the
     # cap is a deliberate change, reviewed with the text that needs it.
-    assert len(plugin.SECTION) <= 1100
+    assert len(plugin.SECTION) <= 1150
 
 
 def test_section_adds_no_heading_of_its_own():
@@ -63,7 +65,7 @@ def test_section_tells_the_agent_what_to_do_without_codekit():
     assert "ImportError" in plugin.SECTION and "by hand" in plugin.SECTION
 
 
-def test_every_named_helper_exists():
+def _imported_names():
     imports = re.findall(r"from (codekit[\w.]*) import ([\w, ]+)", plugin.SECTION)
     assert len(imports) == 5
     names = {}
@@ -71,23 +73,83 @@ def test_every_named_helper_exists():
         mod = importlib.import_module(module)
         for name in (m.strip() for m in members.split(",")):
             names[name] = getattr(mod, name)  # AttributeError fails the test
+    return names
+
+
+def test_every_named_error_exists():
     errors = importlib.import_module("codekit.errors")
     named = set(re.findall(r"`([A-Z][A-Za-z]+)`", plugin.SECTION)) - {"ImportError"}
-    assert named == {"YamlSubsetError", "AnchorError", "EditError"}
+    assert named == {"YamlSubsetError", "AnchorError", "EditError", "ToolError", "CodekitError"}
     for exc in named:
         assert issubclass(getattr(errors, exc), errors.CodekitError), exc
-    git = names["Git"]
-    for method in re.findall(r"\.(\w+)\(", plugin.SECTION.split("codekit.git import Git")[1].split("\n")[0]):
-        assert callable(getattr(git, method)), method
-    # Keyword arguments shown in the section must exist on the real callables.
-    for shown, func in (("run(cmd, ", names["run"]), ("Board().tasks(", names["Board"].tasks)):
-        call = plugin.SECTION.split(shown, 1)[1].split(")", 1)[0]
-        keywords = re.findall(r"(\w+)=", call)
-        assert keywords, shown
-        assert set(keywords) <= set(inspect.signature(func).parameters), (shown, keywords)
-    fields = set(importlib.import_module("codekit.run").RunResult.__dataclass_fields__)
-    assert {"returncode", "output", "stderr", "timed_out"} <= fields
-    assert hasattr(names["parse_frontmatter"]("---\na: 1\n---\n"), "meta")
+
+
+# --- every call and attribute the section shows must bind to the real API ----------------
+
+_UNKNOWN = object()  # a placeholder argument such as `path` or `repo`
+
+
+def _type_of(func):
+    """What calling ``func`` returns: the class itself, or the annotated return type."""
+    if inspect.isclass(func):
+        return func
+    # Only the return annotation: others name TYPE_CHECKING-only imports.
+    hint = inspect.signature(func).return_annotation
+    if isinstance(hint, str):
+        hint = eval(hint, func.__globals__)  # noqa: S307 - the pinned library's own annotation
+    return hint if inspect.isclass(hint) else None  # e.g. tuple[int, int]: nothing to chain on
+
+
+def _check(node, names, checked):
+    """Resolve ``node`` against the real API; return the class its value has, or None."""
+    if isinstance(node, ast.Name):
+        return names.get(node.id, _UNKNOWN)
+    if isinstance(node, ast.Attribute):
+        owner = _check(node.value, names, checked)
+        assert owner is not _UNKNOWN and owner is not None, ast.unparse(node)
+        fields = getattr(owner, "__dataclass_fields__", {})
+        assert node.attr in fields or hasattr(owner, node.attr), ast.unparse(node)
+        checked.append(ast.unparse(node))
+        member = getattr(owner, node.attr, None)
+        return member if callable(member) else None
+    if isinstance(node, ast.Call):
+        func = _check(node.func, names, checked)
+        assert func is not _UNKNOWN and callable(func), ast.unparse(node)
+        args = [_UNKNOWN] * len(node.args)
+        kwargs = {k.arg: _UNKNOWN for k in node.keywords}
+        if dataclasses.is_dataclass(func) and node.args and all(
+            isinstance(a, ast.Name) and a.id not in names for a in node.args
+        ):
+            # `RunResult(returncode, output, ...)` lists fields; it is not a constructor call.
+            fields = set(func.__dataclass_fields__)
+            listed = {a.id for a in node.args}
+            assert listed <= fields, (ast.unparse(node), listed - fields)
+        else:
+            bound = [object()] + args if isinstance(node.func, ast.Attribute) and not inspect.isclass(func) else args
+            inspect.signature(func).bind(*bound, **kwargs)  # TypeError fails the test
+        checked.append(ast.unparse(node))
+        return _type_of(func)
+    return None  # literals: strings, lists, None
+
+
+def test_every_shown_call_binds_to_the_real_api():
+    names = _imported_names()
+    names["RunResult"] = importlib.import_module("codekit.run").RunResult
+    checked = []
+    for line in plugin.SECTION.splitlines():
+        owner = re.search(r"`(\w+\([^()`]*\))", line)  # the line's leading call, e.g. Git(repo)
+        for snippet in re.findall(r"`([^`]+)`", line):
+            if snippet.startswith("."):  # `.status()` continues the line's first call
+                snippet = owner.group(1) + snippet
+            try:
+                tree = ast.parse(snippet, mode="eval")
+            except SyntaxError:
+                continue  # import statements, prose
+            _check(tree.body, names, checked)
+    # One per shown call or attribute; a parse change that skips snippets fails here.
+    assert len(checked) >= 20, checked
+    # `run` is said to return RunResult.
+    assert _type_of(names["run"]) is names["RunResult"]
 
 
 def test_helpers_behave_as_the_section_says(tmp_path):

@@ -19,7 +19,7 @@ SECTION_ID = "codekit"
 SECTION = """\
 The `codekit` library may be installed in execute_code cells. Prefer it to hand-written code:
 - `from codekit.data import load_yaml, parse_frontmatter`: YAML and frontmatter without PyYAML, which cells lack. `parse_frontmatter(text).meta` is the dict. Unsupported YAML raises `YamlSubsetError`.
-- `from codekit.edit import replace_once`: `replace_once(path, [(old, new), ...])`. Each anchor must occur exactly once, or it raises `AnchorError` and writes nothing; a concurrent change raises `EditError`.
+- `from codekit.edit import replace_once`: `replace_once(path, [(old, new), ...])`. Each anchor must occur exactly once, or it raises `AnchorError` and writes nothing. A concurrent change raises `EditError`, or `ToolError` when Hermes blocks the write; all three subclass `CodekitError`.
 - `from codekit.run import run`: `run(cmd, cwd=None, timeout=None)` returns `RunResult(returncode, output, stderr, timed_out)` and goes through the guarded `terminal` tool, one tool call each.
 - `from codekit.git import Git`: `Git(repo).ahead_behind("origin/main")`, `.status()`, `.changed_files(base)`, `.show(rev, path)`.
 - `from codekit.hermes.kanban import Board`: read-only kanban, `Board().tasks(status="ready")`.
