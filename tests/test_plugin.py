@@ -78,7 +78,11 @@ def _imported_names():
 
 def test_every_named_error_exists():
     errors = importlib.import_module("codekit.errors")
-    named = set(re.findall(r"`([A-Z][A-Za-z]+)`", plugin.SECTION)) - {"ImportError"}
+    shown = set(re.findall(r"`([A-Z][A-Za-z]+)`", plugin.SECTION))
+    # Built-in errors the agent must also expect: a missing library, and file-system failures
+    # replace_once does not wrap.
+    assert {"ImportError", "OSError"} <= shown
+    named = shown - {"ImportError", "OSError"}
     assert named == {"YamlSubsetError", "AnchorError", "EditError", "ToolError", "CodekitError"}
     for exc in named:
         assert issubclass(getattr(errors, exc), errors.CodekitError), exc
@@ -141,15 +145,26 @@ def test_every_shown_call_binds_to_the_real_api():
         for snippet in re.findall(r"`([^`]+)`", line):
             if snippet.startswith("."):  # `.status()` continues the line's first call
                 snippet = owner.group(1) + snippet
-            try:
-                tree = ast.parse(snippet, mode="eval")
-            except SyntaxError:
-                continue  # import statements, prose
-            _check(tree.body, names, checked)
+            tree = ast.parse(snippet)  # every snippet is code; prose in backticks fails here
+            for stmt in tree.body:
+                if isinstance(stmt, (ast.Import, ast.ImportFrom)):
+                    continue  # resolved by _imported_names
+                assert isinstance(stmt, (ast.Expr, ast.Assign)), snippet
+                _check(stmt.value, names, checked)
+            # Each call in the snippet, nested ones included, must have been bound.
+            for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call)):
+                assert ast.unparse(call) in checked, (snippet, ast.unparse(call))
     # One per shown call or attribute; a parse change that skips snippets fails here.
     assert len(checked) >= 20, checked
     # `run` is said to return RunResult.
     assert _type_of(names["run"]) is names["RunResult"]
+
+
+def test_frontmatter_attribute_shown_is_the_dict():
+    from codekit.data import parse_frontmatter
+
+    attr = re.search(r"parse_frontmatter\(text\)\.(\w+)` is the dict", plugin.SECTION).group(1)
+    assert getattr(parse_frontmatter("---\na: 1\n---\nbody\n"), attr) == {"a": 1}
 
 
 def test_helpers_behave_as_the_section_says(tmp_path):

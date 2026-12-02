@@ -26,15 +26,23 @@ when `import codekit` fails.
 ## Install
 
 1. Install the library in the Python that runs your cells. Find it by
-   running `import sys; print(sys.executable)` in a cell, then:
+   running `import sys; print(sys.executable)` in a cell. Then:
 
-   ```bash
-   <cell-python> -m pip install \
-     "hermes-codekit @ git+https://github.com/butshouldwe/hermes-codekit@80230a8e6d2d7398996e00109980d61a2abedf01"
-   ```
+   - **A virtualenv** (Hermes project mode), with or without pip in it:
 
-   If pip refuses because the interpreter is externally managed (not a
-   virtualenv), add `--user`. In a virtualenv, `--user` fails: leave it out.
+     ```bash
+     uv pip install --python <cell-python> "hermes-codekit @ git+https://github.com/butshouldwe/hermes-codekit@80230a8e6d2d7398996e00109980d61a2abedf01"
+     ```
+
+   - **A Python that is not a virtualenv and accepts user installs**, such
+     as the bundled Python a Hermes install runs cells in:
+
+     ```bash
+     <cell-python> -m pip install --user "hermes-codekit @ git+https://github.com/butshouldwe/hermes-codekit@80230a8e6d2d7398996e00109980d61a2abedf01"
+     ```
+
+   - **An externally managed system Python** (PEP 668) refuses both. Run
+     cells in a virtualenv instead.
 
 2. Install and enable the plugin for the profile that should get it:
 
