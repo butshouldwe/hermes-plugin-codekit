@@ -146,14 +146,19 @@ def test_every_shown_call_binds_to_the_real_api():
             if snippet.startswith("."):  # `.status()` continues the line's first call
                 snippet = owner.group(1) + snippet
             tree = ast.parse(snippet)  # every snippet is code; prose in backticks fails here
+            compile(tree, "<SECTION>", "exec")  # also rejects what ast.parse lets through
             for stmt in tree.body:
                 if isinstance(stmt, (ast.Import, ast.ImportFrom)):
                     continue  # resolved by _imported_names
                 assert isinstance(stmt, (ast.Expr, ast.Assign)), snippet
                 _check(stmt.value, names, checked)
-            # Each call in the snippet, nested ones included, must have been bound.
-            for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call)):
-                assert ast.unparse(call) in checked, (snippet, ast.unparse(call))
+            # Each call and attribute in the snippet, nested ones included, must be checked,
+            # also inside arguments, which _check does not descend into on its own.
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.Call, ast.Attribute)):
+                    if ast.unparse(node) not in checked:
+                        _check(node, names, checked)
+                    assert ast.unparse(node) in checked, (snippet, ast.unparse(node))
     # One per shown call or attribute; a parse change that skips snippets fails here.
     assert len(checked) >= 20, checked
     # `run` is said to return RunResult.
