@@ -1,0 +1,99 @@
+name: ci
+
+# Required status checks:
+#   ci / verify    tests against the pinned hermes-codekit revision
+#   ci / validate  the Hermes plugin-catalog gate, warnings included
+# Actions are pinned to full commit SHAs; the tag is in the trailing comment.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Toolchain
+        # The tests resolve every helper the prompt section names against this
+        # hermes-codekit revision. Bump it with the section, in one PR.
+        run: |
+          python -m pip install --quiet --disable-pip-version-check \
+            'pytest==9.2.0' 'pyyaml==6.0.4' \
+            'hermes-codekit @ git+https://github.com/butshouldwe/hermes-codekit@80230a8e6d2d7398996e00109980d61a2abedf01'
+
+      - name: Tests
+        run: |
+          set -euo pipefail
+          python -m pytest -q -p no:cacheprovider tests > /tmp/pytest.out 2>&1 || { cat /tmp/pytest.out; exit 1; }
+          cat /tmp/pytest.out
+          grep -Eq '[1-9][0-9]* passed' /tmp/pytest.out
+          if grep -Eq ' skipped' /tmp/pytest.out; then echo "skipped tests in CI"; exit 1; fi
+
+  validate:
+    # `hermes plugins validate` is the Hermes plugin-catalog gate. It runs in
+    # the official Hermes image pinned by digest (stable, v0.21.6, 818c13be),
+    # because Hermes does not ship as a pip-installable package. Stricter than
+    # the catalog: any warning fails. The last step renders the section the
+    # way a new session does.
+    name: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container:
+      image: nousresearch/hermes-agent@sha256:9774f4f39a9bb8c2f68ce728ed5e99ddbad282163be56764afacf88ed952b784
+    env:
+      HERMES_HOME: /tmp/hermes-home
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: hermes plugins validate
+        run: |
+          set -euo pipefail
+          hermes --version
+          hermes plugins validate .
+          hermes plugins validate --json . > /tmp/validate.json
+          python3 - <<'PY'
+          import json, sys
+          d = json.load(open("/tmp/validate.json"))
+          failed = [c["name"] for c in d["checks"] if not c["ok"]]
+          if not d["ok"] or failed or d["warnings"]:
+              print("validate failed:", failed, d["warnings"])
+              sys.exit(1)
+          print("validate ok, no warnings")
+          PY
+
+      - name: Section renders in a session prompt
+        run: |
+          set -euo pipefail
+          mkdir -p "$HERMES_HOME/plugins"
+          cp -r . "$HERMES_HOME/plugins/codekit"
+          hermes plugins enable codekit
+          cd /opt/hermes && /opt/hermes/.venv/bin/python - <<'PY'
+          import sys
+          from hermes_cli.plugins import format_system_prompt_sections, render_system_prompt_sections
+          info = {"session_id": "ci", "model": "m", "provider": "p", "platform": "cli", "profile_name": "default", "cwd": "/"}
+          out = format_system_prompt_sections(list(render_system_prompt_sections(info)))
+          if "## Plugin Context: codekit" not in out or "from codekit.edit import replace_once" not in out:
+              print(out or "(no plugin sections rendered)")
+              sys.exit(1)
+          print(f"rendered {len(out)} chars")
+          PY
