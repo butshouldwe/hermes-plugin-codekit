@@ -51,9 +51,9 @@ def test_register_adds_exactly_one_section():
 
 
 def test_section_is_short():
-    # Every new session pays for this text: about 270 tokens today. Raising the
+    # Every new session pays for this text: about 380 tokens today. Raising the
     # cap is a deliberate change, reviewed with the text that needs it.
-    assert len(plugin.SECTION) <= 1150
+    assert len(plugin.SECTION) <= 1550
 
 
 def test_section_adds_no_heading_of_its_own():
@@ -67,7 +67,7 @@ def test_section_tells_the_agent_what_to_do_without_codekit():
 
 def _imported_names():
     imports = re.findall(r"from (codekit[\w.]*) import ([\w, ]+)", plugin.SECTION)
-    assert len(imports) == 5
+    assert len(imports) == 6
     names = {}
     for module, members in imports:
         mod = importlib.import_module(module)
@@ -83,7 +83,7 @@ def test_every_named_error_exists():
     # replace_once does not wrap.
     assert {"ImportError", "OSError"} <= shown
     named = shown - {"ImportError", "OSError"}
-    assert named == {"YamlSubsetError", "AnchorError", "EditError", "ToolError", "CodekitError"}
+    assert named == {"YamlSubsetError", "JsonError", "AnchorError", "EditError", "ToolError", "CodekitError"}
     for exc in named:
         assert issubclass(getattr(errors, exc), errors.CodekitError), exc
 
@@ -185,6 +185,23 @@ def test_helpers_behave_as_the_section_says(tmp_path):
     with pytest.raises(AnchorError):
         replace_once(str(p), [("one", "1"), ("two", "2")])  # second anchor occurs twice
     assert p.read_text() == "one two two\n"  # nothing applied
+
+
+def test_json_helpers_behave_as_the_section_says():
+    import json
+
+    from codekit.data import loads_json, loads_json_stream
+    from codekit.errors import JsonError
+    from codekit.run import RunResult
+
+    assert loads_json('{"a": "x\ty"}') == {"a": "x\ty"}  # a raw tab inside a string
+    for text, cause in (("", "empty"), ("warning: x\n{}", "does not start with JSON"), ("{}\n{}", "second")):
+        with pytest.raises(JsonError, match=cause) as info:
+            loads_json(text)
+        assert isinstance(info.value, json.JSONDecodeError)
+    assert loads_json_stream('{"a": 1}\n{"a": 2}\n') == [{"a": 1}, {"a": 2}]
+    done = RunResult(command="x", returncode=0, output='{"ok": true}', stderr=None, backend="local")
+    assert done.json() == {"ok": True}
 
 
 def test_manifest_declares_no_capabilities():

@@ -31,14 +31,14 @@ when `import codekit` fails.
    - **A virtualenv** (Hermes project mode), with or without pip in it:
 
      ```bash
-     uv pip install --python <cell-python> "hermes-codekit @ git+https://github.com/butshouldwe/hermes-codekit@80230a8e6d2d7398996e00109980d61a2abedf01"
+     uv pip install --python <cell-python> "hermes-codekit @ git+https://github.com/butshouldwe/hermes-codekit@2af75bf508edb0910951a1202977caac06044f65"
      ```
 
    - **A Python that is not a virtualenv and accepts user installs**, such
      as the bundled Python a Hermes install runs cells in:
 
      ```bash
-     <cell-python> -m pip install --user "hermes-codekit @ git+https://github.com/butshouldwe/hermes-codekit@80230a8e6d2d7398996e00109980d61a2abedf01"
+     <cell-python> -m pip install --user "hermes-codekit @ git+https://github.com/butshouldwe/hermes-codekit@2af75bf508edb0910951a1202977caac06044f65"
      ```
 
    - **An externally managed system Python** (PEP 668) refuses both. Run
@@ -64,7 +64,7 @@ behaviour such as which error a race raises.
 
 ```bash
 python -m pip install pytest==9.2.0 pyyaml==6.0.4 \
-  "hermes-codekit @ git+https://github.com/butshouldwe/hermes-codekit@80230a8e6d2d7398996e00109980d61a2abedf01"
+  "hermes-codekit @ git+https://github.com/butshouldwe/hermes-codekit@2af75bf508edb0910951a1202977caac06044f65"
 python -m pytest -q tests
 hermes plugins validate .
 ```

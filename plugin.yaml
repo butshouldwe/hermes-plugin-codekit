@@ -1,5 +1,5 @@
 name: codekit
-version: "0.1.0"
+version: "0.2.0"
 manifest_version: 2
 api_version: 1
 license: MIT
@@ -7,6 +7,6 @@ author: butshouldwe
 requires_hermes: ">=0.21.6"
 description: >-
   Tells agents in execute_code cells to use hermes-codekit, when installed,
-  and which helper to use for YAML, exact edits, commands, git and kanban reads.
+  and which helper to use for YAML, JSON, exact edits, commands, git and kanban reads.
   Adds one short section to each new session's system prompt. Registers no
   tools and no hooks, runs no commands and makes no network calls.
