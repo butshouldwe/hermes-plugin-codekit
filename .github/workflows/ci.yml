@@ -37,7 +37,7 @@ jobs:
         run: |
           python -m pip install --quiet --disable-pip-version-check \
             'pytest==9.2.0' 'pyyaml==6.0.4' \
-            'hermes-codekit @ git+https://github.com/butshouldwe/hermes-codekit@80230a8e6d2d7398996e00109980d61a2abedf01'
+            'hermes-codekit @ git+https://github.com/butshouldwe/hermes-codekit@2af75bf508edb0910951a1202977caac06044f65'
 
       - name: Tests
         run: |
