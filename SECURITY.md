@@ -14,3 +14,9 @@ The plugin adds static text to the system prompt and does nothing else. In
 scope: anything that makes it register a tool, hook or command, run code at
 session time, or read or send data. A problem in the helpers themselves
 belongs to [hermes-codekit](https://github.com/butshouldwe/hermes-codekit/security).
+
+## Response timeline
+
+From the receipt of the report: acknowledgement within 7 days; for high and
+critical reports a fix or mitigation plan within 30 days; coordinated public
+disclosure within 90 days.
