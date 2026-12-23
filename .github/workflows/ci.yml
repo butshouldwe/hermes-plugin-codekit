@@ -51,8 +51,8 @@ jobs:
     # `hermes plugins validate` is the Hermes plugin-catalog gate. It runs in
     # the official Hermes image pinned by digest (stable, v0.21.6, 818c13be),
     # because Hermes does not ship as a pip-installable package. Stricter than
-    # the catalog: any warning fails. The last step renders the section the
-    # way a new session does.
+    # the catalog: any validator warning fails. The last step uses the real
+    # prompt renderer and execute_code middleware chain.
     name: validate
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -81,19 +81,10 @@ jobs:
           print("validate ok, no warnings")
           PY
 
-      - name: Section renders in a session prompt
+      - name: Render the section and run execute_code with hints on and off
         run: |
           set -euo pipefail
-          mkdir -p "$HERMES_HOME/plugins"
-          cp -r . "$HERMES_HOME/plugins/codekit"
-          hermes plugins enable codekit
-          cd /opt/hermes && /opt/hermes/.venv/bin/python - <<'PY'
-          import sys
-          from hermes_cli.plugins import format_system_prompt_sections, render_system_prompt_sections
-          info = {"session_id": "ci", "model": "m", "provider": "p", "platform": "cli", "profile_name": "default", "cwd": "/"}
-          out = format_system_prompt_sections(list(render_system_prompt_sections(info)))
-          if "## Plugin Context: codekit" not in out or "from codekit.edit import replace_once" not in out:
-              print(out or "(no plugin sections rendered)")
-              sys.exit(1)
-          print(f"rendered {len(out)} chars")
-          PY
+          export PYTHONPATH=/opt/hermes
+          for mode in default off on true; do
+            /opt/hermes/.venv/bin/python -B tests/hermes_integration.py "$mode"
+          done

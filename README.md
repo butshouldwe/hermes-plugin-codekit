@@ -17,11 +17,31 @@ when `import codekit` fails.
 - Adds one system-prompt section, `codekit`, through
   `register_system_prompt_section`. Hermes freezes it into the prompt when a
   session starts, so the prompt cache stays valid.
-- Registers no tools, hooks or commands. Runs no commands, reads no files
-  and makes no network calls. Has no settings and stores no data.
+- Optionally adds one `codekit_hint` field to an `execute_code` result.
+  Hints are off by default. They name helpers for a missing PyYAML import,
+  a JSON control-character error after a `terminal()` call, or a direct file
+  edit that uses text replacement. Other result fields are unchanged.
+- Registers no tools, hooks or commands. Runs no commands, reads or writes
+  no files, and makes no network calls. When hints are on, the plugin reads
+  cell code in memory and stores none of it. It remembers only session IDs
+  and the kinds of hint already shown, for up to 512 sessions in memory.
 - Does not install `hermes-codekit`. Install it in the Python that runs your
-  `execute_code` cells (below). Without it, the section only costs prompt
-  space: the agent's import fails and it writes the code by hand.
+  `execute_code` cells (below). If the import fails, write the code by hand.
+
+## Turn on hints
+
+Set `plugins.entries.codekit.settings.hints` in your Hermes configuration:
+
+```yaml
+plugins:
+  entries:
+    codekit:
+      settings:
+        hints: "on"
+```
+
+Use `"off"` or omit the setting to disable hints. The prompt section is the
+same in either mode. The plugin reads the setting when Hermes loads it.
 
 ## Install
 
