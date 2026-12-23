@@ -1,4 +1,4 @@
-"""The prompt section names real codekit helpers, and register() adds only it.
+"""The prompt section and optional hints name real codekit helpers.
 
 ``test_every_named_helper_exists`` imports the hermes-codekit revision pinned in
 CI and resolves every import line, method and keyword the section names, so a
@@ -37,8 +37,24 @@ class _Ctx:
     def register_system_prompt_section(self, id, content, *, position="after_memory", max_chars=4000):
         self.sections.append((id, content, position, max_chars))
 
+    register_middleware = None  # older plugin contexts lack this API
+
     def __getattr__(self, name):  # any other registration is a test failure
         raise AssertionError(f"register() called ctx.{name}")
+
+
+class HintContext(_Ctx):
+    def __init__(self, **settings):
+        super().__init__()
+        self.settings = settings
+        self.middleware = {}
+
+    def get_config(self, key, default):
+        return self.settings.get(key, default)
+
+    def register_middleware(self, kind, callback):
+        assert kind not in self.middleware
+        self.middleware[kind] = callback
 
 
 def test_register_adds_exactly_one_section():
@@ -204,8 +220,37 @@ def test_json_helpers_behave_as_the_section_says():
     assert done.json() == {"ok": True}
 
 
-def test_manifest_declares_no_capabilities():
+def test_manifest_declares_exact_capabilities():
     manifest = yaml.safe_load((ROOT / "plugin.yaml").read_text())
     assert manifest["name"] == "codekit"
-    assert not any(k.startswith("provides_") for k in manifest)
-    assert "requires_env" not in manifest and "config_schema" not in manifest
+    assert manifest["version"] == "0.3.0"
+    assert {k: v for k, v in manifest.items() if k.startswith("provides_")} == {
+        "provides_middleware": ["tool_execution"],
+    }
+    assert "requires_env" not in manifest
+    assert {k: v["default"] for k, v in manifest["config_schema"].items()} == plugin.DEFAULTS
+
+
+def test_every_hint_import_and_call_binds_to_the_real_api():
+    assert set(plugin._HINTS) == {"yaml", "json", "edit"}
+    imported = set()
+    checked = []
+    for hint in plugin._HINTS.values():
+        names = {}
+        for snippet in re.findall(r"`([^`]+)`", hint):
+            for stmt in ast.parse(snippet).body:
+                if isinstance(stmt, (ast.ImportFrom, ast.Import)):
+                    for member in stmt.names:
+                        if isinstance(stmt, ast.ImportFrom):
+                            obj = getattr(importlib.import_module(stmt.module), member.name)
+                        else:
+                            obj = importlib.import_module(member.name)
+                        names[member.name] = obj
+                        imported.add(member.name)
+                elif isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+                    _check(stmt.value, names, checked)
+                else:
+                    assert isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Name)
+                    assert issubclass(getattr(importlib.import_module("codekit.errors"), stmt.value.id), Exception)
+    assert imported == {"codekit", "load_yaml", "parse_frontmatter", "run", "replace_once"}
+    assert set(checked) == {"run(cmd)", "run(cmd).json", "run(cmd).json()", "replace_once(path, [(old, new)])"}
