@@ -91,6 +91,24 @@ EDIT_CELL = "p.write_text(p.read_text().replace('old', 'new'))"
 SUCCESS = {"status": "success", "exit_code": 0, "output": ""}
 
 
+@pytest.mark.parametrize("code,payload", [
+    pytest.param(YAML_CELL, {"error": YAML_ERROR}, id="yaml"),
+    pytest.param(JSON_CELL, {"error": JSON_ERROR}, id="json"),
+    pytest.param(EDIT_CELL, {"status": "success", "exit_code": 0}, id="edit"),
+])
+def test_hint_is_only_an_insertion(code, payload):
+    before = (
+        ' \n{ "output": "first }", "hint": "Hermes hint", '
+        '"output": "café ✓ → naïve 🐍 \\ud800 }", '
+        + json.dumps(payload)[1:-1] + " \n"
+    )
+    after = "} \t\r\n "
+    original = before + after
+    out = invoke(middleware(hints=True), original, code)
+    hint = added_hint(original, out)
+    assert out == before + ', "codekit_hint": ' + json.dumps(hint) + after
+
+
 @pytest.mark.parametrize("payload", [SUCCESS, {"error": "ValueError: something"}])
 def test_direct_edit_hint_on_success_or_failure(payload):
     original = json.dumps(payload)

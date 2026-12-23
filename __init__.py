@@ -120,6 +120,10 @@ def _direct_edit(calls, aliases):
     return False
 
 
+def _reject_json_constant(_constant):
+    raise ValueError("Non-JSON constant")
+
+
 def _hint_middleware(enabled):
     """Add at most one fixed hint to a JSON object from execute_code.
 
@@ -129,9 +133,11 @@ def _hint_middleware(enabled):
     look for a direct edit. Classify syntax and explicit import aliases, not
     runtime values. Never evaluate the cell or retain the text.
 
-    Leave an existing codekit_hint alone. Preserve all decoded fields when
-    adding a hint. Return the original result unchanged on all other paths,
-    including parse/encode errors. Never catch errors from next_call().
+    Leave an existing codekit_hint alone. Parse the JSON object to classify
+    it, then insert only the new member just before the outer closing brace.
+    Preserve the original text, including whitespace and duplicate members.
+    Return the original result on all other paths, including invalid JSON
+    and parse/encode errors. Never catch errors from next_call().
     """
     seen = {}  # Session insertion order; each set holds only emitted hint kinds.
     lock = Lock()
@@ -143,7 +149,7 @@ def _hint_middleware(enabled):
         try:
             if not isinstance(session_id, str) or not session_id or not isinstance(result, str):
                 return result
-            obj = json.loads(result)
+            obj = json.loads(result, parse_constant=_reject_json_constant)
             if not isinstance(obj, dict) or "codekit_hint" in obj:
                 return result
             error = obj.get("error")
@@ -161,8 +167,11 @@ def _hint_middleware(enabled):
                 return result
             kind = _hint_kind(code, last_error)
             if kind is not None:
-                obj["codekit_hint"] = _HINTS[kind]
-                encoded = json.dumps(obj, allow_nan=False)
+                # The decoder consumed a full, nonempty object, so the last
+                # closing brace is the outer one, even with trailing space.
+                end = result.rindex("}")
+                member = ', "codekit_hint": ' + json.dumps(_HINTS[kind])
+                hinted = result[:end] + member + result[end:]
                 with lock:
                     kinds = seen.setdefault(session_id, set())
                     if kind in kinds:
@@ -170,7 +179,7 @@ def _hint_middleware(enabled):
                     kinds.add(kind)
                     if len(seen) > 512:
                         del seen[next(iter(seen))]
-                return encoded
+                return hinted
         except Exception:
             # An advisory must not replace the tool result with a parser error.
             pass

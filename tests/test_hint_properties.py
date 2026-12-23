@@ -108,7 +108,7 @@ def test_hint_input_contract():
     gate_settings = (True, "on", "true", False, "off", "yes", 1, None, {"on": True})
     label_counts = {None: 0, **dict.fromkeys(SIGNATURES, 0)}
 
-    def check(handler, label, kind, code, result, *, session="session", tool="execute_code"):
+    def check(handler, label, kind, code, result, *, parts=None, session="session", tool="execute_code"):
         calls = []
 
         def next_call():
@@ -120,19 +120,33 @@ def test_hint_input_contract():
         if kind is None:
             _require(out is result, label + ":unchanged")
         else:
-            decoded = json.loads(out)
-            _require(list(decoded)[-1] == "codekit_hint", label + ":last-key")
+            try:
+                decoded = json.loads(out)
+            except (TypeError, ValueError):
+                _require(False, label + ":valid-output-json")
+            _require(isinstance(decoded, dict) and bool(decoded) and list(decoded)[-1] == "codekit_hint",
+                     label + ":last-key")
             hint = decoded.pop("codekit_hint")
             _require(type(hint) is str and len(hint) <= 300 and SIGNATURES[kind] in hint,
                      label + ":expected-hint")
             _require(decoded == json.loads(result), label + ":preserve-payload")
+            if parts is not None:
+                before, after = parts
+                insertion = ', "codekit_hint": ' + json.dumps(hint)
+                _require(out == before + insertion + after, label + ":preserve-original-text")
 
     for i in range(count):
         noise = "".join(rng.choices(alphabet, k=rng.randrange(65)))
         for j, (kind, code, payload) in enumerate(_cases(rng)):
-            result = json.dumps({"hint": [noise, {"__proto__": "constructor"}], **payload},
-                                ensure_ascii=rng.choice([True, False]))
-            check(callback, f"case-{i}-{j}", kind, code, result, session=f"{i}-{j}")
+            # Construct the split independently of the middleware. The first
+            # hint member and the closing braces inside strings must survive.
+            body = json.dumps({"hint": [noise, {"__proto__": "constructor"}], **payload},
+                              ensure_ascii=rng.choice([True, False]))
+            before = rng.choice(["", " ", "\r\n"]) + '{"hint":"shadow } \\ud800",' + body[1:-1]
+            before += rng.choice(["", " ", "\n\t"])
+            after = "}" + rng.choice(["", " ", "\r\n", "\t\n "])
+            check(callback, f"case-{i}-{j}", kind, code, before + after,
+                  parts=(before, after), session=f"{i}-{j}")
             label_counts[kind] += 1
         success = json.dumps(SUCCESS)
         for j, setting in enumerate(gate_settings):
@@ -143,6 +157,10 @@ def test_hint_input_contract():
         check(callback, "fuzz-source", None, "# " + repr(noise) + "\npass", success)
         check(callback, "fuzz-malformed-source", None, "((" + noise, success)
         check(callback, "fuzz-result", None, EDIT, "not JSON " + noise)
+        for constant in ("NaN", "Infinity", "-Infinity"):
+            bad_result = success[:-1] + ', "output": ' + constant + '}'
+            check(callback, f"non-json-constant-{constant}", None, EDIT, bad_result,
+                  session=f"non-json-{i}-{constant}")
     for label in [None, *SIGNATURES]:
         _require(label_counts[label] >= count * 2, f"label-coverage-{label}")
     _verdict(f"pass {count}")

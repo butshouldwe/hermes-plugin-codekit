@@ -21,12 +21,15 @@ when `import codekit` fails.
   Hints are off by default. They name helpers for a missing PyYAML import,
   a JSON control-character error after a `terminal()` call, or a direct file
   edit that uses text replacement. Other result fields are unchanged.
+- Registers one `tool_execution` middleware. With hints off, it returns
+  every result untouched.
 - Registers no tools, hooks or commands. Runs no commands, reads or writes
   no files, and makes no network calls. When hints are on, the plugin reads
   cell code in memory and stores none of it. It remembers only session IDs
   and the kinds of hint already shown, for up to 512 sessions in memory.
 - Does not install `hermes-codekit`. Install it in the Python that runs your
-  `execute_code` cells (below). If the import fails, write the code by hand.
+  `execute_code` cells (below). Without it, the section only costs prompt
+  space: the agent's import fails and it writes the code by hand.
 
 ## Turn on hints
 
